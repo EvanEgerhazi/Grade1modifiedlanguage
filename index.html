@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grade 1 Sentence Builder (In-Order Typing)</title>
+    <style>
+        :root {
+            --bg-color: #f4f7f6;
+            --primary: #4a90e2;
+            --success: #2ecc71;
+            --error: #e74c3c;
+            --text: #2c3e50;
+            --greyed-out: #bdc3c7;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 850px;
+            width: 100%;
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.05);
+            margin-top: 20px;
+        }
+
+        h2 {
+            margin-top: 0;
+            color: var(--primary);
+            font-size: 1.5rem;
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+        }
+
+        .setup-box {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 25px;
+            border: 1px dashed #ccc;
+        }
+
+        input[type="text"].teacher-input {
+            font-size: 1.2rem;
+            padding: 10px;
+            width: 100%;
+            box-sizing: border-box;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            outline: none;
+            margin-bottom: 10px;
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        #referenceDisplay {
+            font-size: 1.8rem;
+            font-weight: bold;
+            background-color: #eef2f7;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            margin-bottom: 25px;
+            letter-spacing: 0.5px;
+        }
+
+        .game-space {
+            text-align: center;
+            margin-top: 20px;
+        }
+
+        .sentence-prompt {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 30px;
+            line-height: 2;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .inline-input {
+            font-size: 2.3rem;
+            font-family: inherit;
+            font-weight: bold;
+            text-align: center;
+            border: none;
+            border-bottom: 5px solid var(--primary);
+            outline: none;
+            padding: 0 5px;
+            color: var(--text);
+            transition: all 0.2s ease;
+            background: transparent;
+        }
+
+        .inline-input.grey-mode {
+            color: var(--greyed-out);
+            border-bottom-style: dashed;
+            border-bottom-color: var(--greyed-out);
+        }
+
+        .inline-input.blank-mode {
+            color: var(--text);
+            border-bottom-style: solid;
+            border-bottom-color: var(--primary);
+        }
+
+        .inline-input.correct-flash {
+            background-color: #e8f8f5;
+            border-bottom-color: var(--success);
+        }
+
+        .inline-input.error-flash {
+            background-color: #fdedec;
+            border-bottom-color: var(--error);
+        }
+
+        .inline-input.active-target {
+            box-shadow: 0 4px 10px rgba(74, 144, 226, 0.2);
+            border-bottom-width: 6px;
+        }
+
+        .mode-indicator {
+            display: inline-block;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 1rem;
+            margin-bottom: 20px;
+        }
+        .mode-grey { background-color: #f5f5f5; color: #7f8c8d; border: 1px solid #ccc; }
+        .mode-blank { background-color: #e3f2fd; color: #1e88e5; border: 1px solid #bbdefb; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="setup-box">
+        <h2>Teacher Setup</h2>
+        <input type="text" id="teacherInput" class="teacher-input" value="I am happy at school." placeholder="Type a sentence...">
+        <button onclick="setupSentence()">Load Sentence</button>
+    </div>
+
+    <div class="game-space">
+        <div id="referenceDisplay">I am happy at school.</div>
+        <div id="modePill" class="mode-indicator mode-grey">Look and Type</div>
+        <div class="sentence-prompt" id="promptDisplay"></div>
+    </div>
+</div>
+
+<script>
+    let originalWords = []; 
+    let sortedComplexityIndices = []; // Array of word indices ordered from shortest to longest
+    let activeTierCount = 1; // Number of words chosen based on complexity/length selection rules
+    let currentStep = "GREY"; 
+    let currentTypingSessionIndices = []; // Sorted list of unlocked indices matching normal reading order (left-to-right)
+    let typingProgressCounter = 0; // Tracks position inside the active reading-order queue
+
+    window.onload = function() {
+        setupSentence();
+    };
+
+    function setupSentence() {
+        const rawInput = document.getElementById('teacherInput').value.trim();
+        if(!rawInput) return;
+
+        document.getElementById('referenceDisplay').textContent = rawInput;
+        originalWords = rawInput.split(/\s+/).filter(str => str.length > 0);
+
+        // Map text values to map sorting arrays by inner letter lengths
+        let map = originalWords.map((word, index) => {
+            return { index: index, length: cleanWord(word).length };
+        });
+
+        // Sort ascending by text length to build our difficulty baseline selection map
+        map.sort((a, b) => a.length - b.length);
+        sortedComplexityIndices = map.map(item => item.index);
+
+        activeTierCount = 1; 
+        currentStep = "GREY";
+        prepareTypingSession();
+    }
+
+    function cleanWord(word) {
+        return word.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g,"").toLowerCase().trim();
+    }
+
+    // Gathers the unlocked indices, but sorts them numerically so typing happens left-to-right
+    function prepareTypingSession() {
+        // Step 1: Pick out the most basic/shortest words currently allowed by our tier progress level
+        let unlockedSelection = sortedComplexityIndices.slice(0, activeTierCount);
+        
+        // Step 2: Sort them numerically so the input cursor proceeds in normal sentence order!
+        currentTypingSessionIndices = unlockedSelection.sort((a, b) => a - b);
+        
+        typingProgressCounter = 0; 
+        renderSentenceGrid();
+    }
+
+    function renderSentenceGrid() {
+        const grid = document.getElementById('promptDisplay');
+        const modePill = document.getElementById('modePill');
+        grid.innerHTML = ""; 
+
+        if (originalWords.length === 0) return;
+
+        if (currentStep === "GREY") {
+            modePill.textContent = `👀 Step 1: Look and Type (Sentence Order)`;
+            modePill.className = "mode-indicator mode-grey";
+        } else {
+            modePill.textContent = `🧠 Step 2: Type from Memory (Sentence Order)`;
+            modePill.className = "mode-indicator mode-blank";
+        }
+
+        // Identify the single active left-to-right input index that requires focus right now
+        const activeTargetOriginalIndex = currentTypingSessionIndices[typingProgressCounter];
+
+        originalWords.forEach((word, index) => {
+            if (currentTypingSessionIndices.includes(index)) {
+                // This word length tier is active -> create input box
+                const input = document.createElement('input');
+                input.type = "text";
+                input.className = "inline-input";
+                input.id = `word-input-${index}`;
+                input.style.width = `${Math.max(word.length * 22, 60)}px`;
+                
+                if (currentStep === "GREY") {
+                    input.placeholder = word;
+                    input.className += " grey-mode";
+                } else {
+                    input.placeholder = "";
+                    input.className += " blank-mode";
+                }
+
+                // Give visual highlight to the exact box the student needs to type in right now
+                if (index === activeTargetOriginalIndex) {
+                    input.className += " active-target";
+                }
+
+                input.addEventListener('input', (e) => handleTyping(e, index));
+                grid.appendChild(input);
+            } else {
+                // More complex word stays locked as plain text
+                const span = document.createElement('span');
+                span.textContent = word;
+                span.style.color = "#34495e";
+                grid.appendChild(span);
+            }
+        });
+
+        focusActiveInput();
+    }
+
+    function focusActiveInput() {
+        if (currentTypingSessionIndices.length === 0) return;
+        const activeTargetOriginalIndex = currentTypingSessionIndices[typingProgressCounter];
+        const activeEl = document.getElementById(`word-input-${activeTargetOriginalIndex}`);
+        if (activeEl) {
+            activeEl.focus();
+        }
+    }
+
+    function handleTyping(e, index) {
+        const activeTargetOriginalIndex = currentTypingSessionIndices[typingProgressCounter];
+        if (index !== activeTargetOriginalIndex) return;
+
+        const inputField = e.target;
+        const currentGuess = cleanWord(inputField.value);
+        const correctAnswer = cleanWord(originalWords[index]);
+
+        if (currentGuess.length === 0) {
+            inputField.classList.remove("error-flash", "correct-flash");
+            return;
+        }
+
+        if (correctAnswer.startsWith(currentGuess)) {
+            inputField.classList.remove("error-flash");
+
+            if (currentGuess === correctAnswer) {
+                inputField.classList.add("correct-flash");
+                
+                // Advance left-to-right across the active sentence input boxes
+                if (typingProgressCounter < currentTypingSessionIndices.length - 1) {
+                    typingProgressCounter++;
+                    setTimeout(() => { renderSentenceGrid(); }, 250);
+                } else {
+                    // All active words completed in sentence order!
+                    setTimeout(() => {
+                        handleSequenceSuccess();
+                    }, 400);
+                }
+            }
+        } else {
+            inputField.classList.add("error-flash");
+            setTimeout(() => {
+                handleSequenceFailure();
+            }, 500);
+        }
+    }
+
+    function handleSequenceSuccess() {
+        if (currentStep === "GREY") {
+            // Unlocked tier completed with hints -> Now clear hints for memory mode
+            currentStep = "BLANK";
+            prepareTypingSession();
+        } else {
+            // Mastered memory step -> Expand selection pool to include the next longest word string
+            if (activeTierCount < sortedComplexityIndices.length) {
+                activeTierCount++;
+                currentStep = "GREY"; 
+                prepareTypingSession();
+            } else {
+                // Absolute full mastery complete!
+                document.getElementById('promptDisplay').innerHTML = "🎉 Absolute Master Writer! 🎉";
+                document.getElementById('modePill').style.display = "none";
+                return;
+            }
+        }
+    }
+
+    function handleSequenceFailure() {
+        if (currentStep === "BLANK") {
+            currentStep = "GREY";
+        } else if (currentStep === "GREY" && activeTierCount > 1) {
+            activeTierCount--;
+            currentStep = "BLANK"; 
+        }
+        prepareTypingSession();
+    }
+</script>
+
+</body>
+</html>
